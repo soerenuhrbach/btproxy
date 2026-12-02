@@ -1037,6 +1037,25 @@ reach it over an SSH tunnel (`ssh -L 16060:127.0.0.1:6060 root@router`) and run
 `go tool pprof -seconds 120 http://127.0.0.1:16060/debug/pprof/profile`
 with the unstripped binary.
 
+## Code signing policy
+
+`btproxy.exe` is not signed yet. The project is applying to SignPath Foundation. If it is accepted, this will apply to
+signed releases: "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
+[SignPath Foundation](https://signpath.org)".
+
+- Committers and reviewers: [yuzi-co](https://github.com/yuzi-co)
+- Approvers: [yuzi-co](https://github.com/yuzi-co), who approves every signing request by hand
+
+Only `btproxy.exe` will be signed, and only as the [release workflow](.github/workflows/release.yml) builds it from
+this repository.
+
+Privacy: btproxy collects no data about you and sends no telemetry.
+
+- It talks to the Home Assistant that connects to it, and announces itself on the local network over
+  [mDNS](#mdns). Home Assistant receives the Bluetooth data btproxy hears, as its purpose is.
+- On Windows it asks GitHub for the latest release, 2 minutes after start and then daily ([Updates](#updates)). GitHub
+  sees your IP address and `btproxy/<version>`. Turn it off with `-update-check=false`.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems as described in [SECURITY.md](SECURITY.md).
