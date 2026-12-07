@@ -767,6 +767,79 @@ func TestDescriptorWalkEndsOnWrappedHandles(t *testing.T) {
 	}
 }
 
+// Handles out of order in one response made the next request start below the last entry, so the walk listed the
+// same services or characteristics again and took descriptor ranges from the wrong declarations.
+func TestDiscoveryRejectsDescendingHandles(t *testing.T) {
+	for name, c := range map[string]struct {
+		rsp  []byte
+		walk func(c *attClient) error
+	}{
+		"services": {
+			rsp: []byte{opReadGroupRsp, 6, 0x10, 0x00, 0x12, 0x00, 0x0f, 0x18, 0x05, 0x00, 0x06, 0x00, 0x0a, 0x18},
+			walk: func(c *attClient) error {
+				_, err := c.discover()
+				return err
+			},
+		},
+		"overlapping services": {
+			rsp: []byte{opReadGroupRsp, 6, 0x01, 0x00, 0x12, 0x00, 0x0f, 0x18, 0x05, 0x00, 0x06, 0x00, 0x0a, 0x18},
+			walk: func(c *attClient) error {
+				_, err := c.discover()
+				return err
+			},
+		},
+		"characteristics": {
+			rsp: []byte{opReadTypeRsp, 7, 0x10, 0x00, 0x02, 0x11, 0x00, 0x19, 0x2a, 0x05, 0x00, 0x02, 0x06, 0x00, 0x19, 0x2a},
+			walk: func(c *attClient) error {
+				_, err := c.discoverChars(1, 0x20)
+				return err
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ac := newATTClient(&sequence{rsps: [][]byte{c.rsp}, in: make(chan []byte, 1), closed: make(chan struct{})}, nil)
+			go ac.run()
+			defer ac.t.Close()
+			err := c.walk(ac)
+			if err == nil || errors.Is(err, ble.ErrNotConnected) {
+				t.Errorf("got %v, want a parse error", err)
+			}
+		})
+	}
+}
+
+// sequence answers requests with rsps in turn, then with Attribute Not Found, as a database that ends there.
+type sequence struct {
+	rsps   [][]byte
+	in     chan []byte
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (s *sequence) Read(b []byte) (int, error) {
+	select {
+	case pdu := <-s.in:
+		return copy(b, pdu), nil
+	case <-s.closed:
+		return 0, io.EOF
+	}
+}
+
+func (s *sequence) Write(b []byte) (int, error) {
+	if len(s.rsps) > 0 {
+		s.in <- s.rsps[0]
+		s.rsps = s.rsps[1:]
+	} else {
+		s.in <- []byte{opError, b[0], b[1], b[2], attErrNotFound}
+	}
+	return len(b), nil
+}
+
+func (s *sequence) Close() error {
+	s.once.Do(func() { close(s.closed) })
+	return nil
+}
+
 // scripted answers every request with the same bytes. With a limit, it drops the link after that many requests.
 type scripted struct {
 	rsp    []byte

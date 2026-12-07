@@ -72,15 +72,17 @@ func (c *attClient) discover() ([]ble.Service, error) {
 			if err != nil {
 				return nil, fmt.Errorf("service discovery: %w", err)
 			}
-			last := start
+			// The groups must go up and not overlap, as in findInfo: otherwise the next request would start
+			// below the last group and list it again.
+			last, next := start, int(start)
 			for off := 0; off < len(entries); off += size {
 				e := entries[off : off+size]
 				h, end := binary.LittleEndian.Uint16(e), binary.LittleEndian.Uint16(e[2:])
-				if h < start || end < h {
+				if int(h) < next || end < h {
 					return nil, fmt.Errorf("service discovery: bad handles %#x to %#x", h, end)
 				}
 				groups = append(groups, group{ble.Service{UUID: ble.UUIDFromLE(e[4:]), Handle: h}, end})
-				last = end
+				last, next = end, int(end)+1
 			}
 			if last == 0xffff {
 				break
@@ -120,11 +122,13 @@ func (c *attClient) discoverChars(first, end uint16) ([]ble.Characteristic, erro
 		if err != nil {
 			return nil, fmt.Errorf("characteristic discovery: %w", err)
 		}
-		last := start
+		// The declarations must go up, as in findInfo: otherwise the next request would start below the last one
+		// and list it again, and the descriptor ranges taken from them would be wrong.
+		last, next := start, int(start)
 		for off := 0; off < len(entries); off += size {
 			e := entries[off : off+size]
 			decl := binary.LittleEndian.Uint16(e)
-			if decl < start || decl > end {
+			if int(decl) < next || decl > end {
 				return nil, fmt.Errorf("characteristic discovery: bad handle %#x", decl)
 			}
 			u := ble.UUIDFromLE(e[5:])
@@ -134,7 +138,7 @@ func (c *attClient) discoverChars(first, end uint16) ([]ble.Characteristic, erro
 			if s, ok := u.Short(); ok && s == uuidServiceChanged {
 				c.serviceChanged.Store(uint32(value))
 			}
-			last = decl
+			last, next = decl, int(decl)+1
 		}
 		if last == 0xffff {
 			break
